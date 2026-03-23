@@ -1,88 +1,69 @@
-import time
 import urllib
 import numpy as np
 from PIL import Image
 import streamlit as st
-from tensorflow import keras
-from tensorflow.keras.preprocessing import image
-from tensorflow.keras.preprocessing.image import load_img
+import tensorflow as tf
 
+# ================= LOAD MODEL =================
+MODEL_PATH = "Model/model.h5"
+model = tf.keras.models.load_model(MODEL_PATH)
 
-# @st.cache(allow_output_mutation=True, suppress_st_warning=True)
+# Get input size automatically (VERY IMPORTANT FIX)
+INPUT_SIZE = model.input_shape[1:3]
 
-html_temp = """
-    <div style =  padding-bottom: 20px; padding-top: 20px; padding-left: 5px; padding-right: 5px">
-    <center><h1>Fruit Classifier</h1></center>
-    
-    </div>
-    """
+# Labels (based on repo)
+CLASS_NAMES = ["Apple", "Banana", "Mango", "Orange", "Pineapple"]
 
-st.markdown(html_temp, unsafe_allow_html=True)
-html_temp = """
-    <div>
-    <h2></h2>
-    <center><h3>Please upload any Fruit Image from the given list</h3></center>
-    <center><h3> [Apple, Banana, Orange, Mango, Pineapple] </h3></center>
-    </div>
-    """
+# ================= UI =================
+st.set_page_config(page_title="Fruit Classifier", layout="centered")
 
-st.set_option("deprecation.showfileUploaderEncoding", False)
-st.markdown(html_temp, unsafe_allow_html=True)
+st.markdown("<h1 style='text-align: center;'>🍎 Fruit Classifier</h1>", unsafe_allow_html=True)
+st.markdown("<h3 style='text-align: center;'>Upload a fruit image</h3>", unsafe_allow_html=True)
 
+image = None
+
+# ================= INPUT =================
 opt = st.selectbox(
-    "How do you want to upload the image for classification?\n",
-    ("Please Select", "Upload image via link", "Upload image from device"),
+    "Choose input method:",
+    ("Select", "Upload from device", "Paste image URL"),
 )
-if opt == "Upload image from device":
-    file = st.file_uploader("Select", type=["jpg", "png", "jpeg"])
-    st.set_option("deprecation.showfileUploaderEncoding", False)
+
+if opt == "Upload from device":
+    file = st.file_uploader("Upload Image", type=["jpg", "png", "jpeg"])
     if file is not None:
-        image = Image.open(file)
+        image = Image.open(file).convert("RGB")
 
-elif opt == "Upload image via link":
+elif opt == "Paste image URL":
+    url = st.text_input("Enter Image URL")
+    if url:
+        try:
+            image = Image.open(urllib.request.urlopen(url)).convert("RGB")
+        except:
+            st.error("Invalid URL")
 
-    try:
-        img = st.text_input("Enter the Image Address")
-        image = Image.open(urllib.request.urlopen(img))
-
-    except:
-        if st.button("Submit"):
-            show = st.error("Please Enter a valid Image Address!")
-            time.sleep(4)
-            show.empty()
-
+# ================= PREDICTION =================
 if image is not None:
+    st.image(image, caption="Uploaded Image", width=300)
 
-    try:
-        st.image(image, width=300, caption="Uploaded Image")
+    if st.button("Classify"):
+        # Resize using model's expected input size
+        img = image.resize(INPUT_SIZE)
 
-        if st.button("Classify"):
-            img_array = np.array(image.resize((128, 128), Image.ANTIALIAS))
-            img_array = np.array(img_array, dtype="uint8")
-            img_array = np.array(img_array) / 255.0
+        # Convert to array
+        img_array = np.array(img)
 
-            model_dir = "Model/model.h5"
-            model = keras.models.load_model(model_dir)
+        # Normalize (IMPORTANT for this model)
+        img_array = img_array / 255.0
 
-            # Labels
-            train_labels = {
-                "Apple": 0,
-                "Banana": 1,
-                "Mango": 2,
-                "Orange": 3,
-                "Pineapple": 4,
-            }
-            labels = dict((value, key) for key, value in train_labels.items())
+        # Expand dims
+        img_array = np.expand_dims(img_array, axis=0)
 
-            # Predicting
-            predictions = model.predict(img_array[np.newaxis, ...])
-            acc = np.max(predictions[0]) * 100
-            result = labels[np.argmax(predictions[0], axis=-1)]
+        # Prediction
+        prediction = model.predict(img_array)
+        class_index = np.argmax(prediction)
+        confidence = np.max(prediction) * 100
 
-            # Displaying output
-            st.info(
-                f'The uploaded image has been classified as " {result}" with confidence {acc}%.'
-            )
+        result = CLASS_NAMES[class_index]
 
-    except:
-        st.success("Please enter an Input Image of an appropriate format :) ")
+        st.success(f"Prediction: {result}")
+        st.info(f"Confidence: {confidence:.2f}%")
